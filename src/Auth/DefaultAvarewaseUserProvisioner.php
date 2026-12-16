@@ -74,8 +74,67 @@ class DefaultAvarewaseUserProvisioner implements ProvisionsAvarewaseUsers
         return $user;
     }
 
+    /**
+     * The picture URL comes from the SSO payload, so it is untrusted input to
+     * a server-side fetch: only https URLs whose host resolves exclusively to
+     * public addresses are downloaded (no loopback, private, link-local or
+     * cloud-metadata targets). Note the media library resolves the host again
+     * when it downloads, so this narrows rather than fully eliminates DNS
+     * rebinding; keep egress filtering at the network layer too.
+     */
+    protected function isSafePictureUrl(string $url): bool
+    {
+        $parts = parse_url($url);
+
+        if (! is_array($parts) || strtolower($parts['scheme'] ?? '') !== 'https'
+            || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        $host = trim($parts['host'] ?? '', '[]');
+
+        if ($host === '') {
+            return false;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return $this->isPublicIp($host);
+        }
+
+        $ips = array_merge(
+            gethostbynamel($host) ?: [],
+            array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6'),
+        );
+
+        if ($ips === []) {
+            return false;
+        }
+
+        foreach ($ips as $ip) {
+            if (! $this->isPublicIp($ip)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isPublicIp(string $ip): bool
+    {
+        // IPv4-mapped IPv6 (::ffff:127.0.0.1) must be judged as its IPv4 part.
+        if (preg_match('/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i', $ip, $m)) {
+            $ip = $m[1];
+        }
+
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+
     private function syncAvatarMedia(HasMedia $user, string $pictureUrl): void
     {
+        if (! $this->isSafePictureUrl($pictureUrl)) {
+            return;
+        }
+
         try {
             $user->addMediaFromUrl($pictureUrl)->toMediaCollection('avatar');
         } catch (Throwable) {

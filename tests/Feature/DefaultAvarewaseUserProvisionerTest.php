@@ -127,4 +127,49 @@ class DefaultAvarewaseUserProvisionerTest extends TestCase
             $this->assertDatabaseHas('users', ['email' => 'jane@example.com', 'avarewase_sub' => 'other-sub']);
         }
     }
+
+    /**
+     * @dataProvider unsafePictureUrls
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unsafePictureUrls')]
+    public function test_it_refuses_to_fetch_unsafe_picture_urls(string $url): void
+    {
+        $this->assertFalse($this->probe()->check($url));
+    }
+
+    public static function unsafePictureUrls(): array
+    {
+        return [
+            'plain http' => ['http://8.8.8.8/a.jpg'],
+            'file scheme' => ['file:///etc/passwd'],
+            'cloud metadata' => ['https://169.254.169.254/latest/meta-data/'],
+            'loopback' => ['https://127.0.0.1/a.jpg'],
+            'localhost name' => ['https://localhost/a.jpg'],
+            'private 10/8' => ['https://10.0.0.5/a.jpg'],
+            'private 192.168' => ['https://192.168.1.1/a.jpg'],
+            'ipv6 loopback' => ['https://[::1]/a.jpg'],
+            'ipv4-mapped loopback' => ['https://[::ffff:127.0.0.1]/a.jpg'],
+            'ipv6 unique local' => ['https://[fd00::1]/a.jpg'],
+            'userinfo trick' => ['https://user:pw@8.8.8.8/a.jpg'],
+            'no host' => ['https:///a.jpg'],
+            'unresolvable host' => ['https://does-not-exist.invalid/a.jpg'],
+        ];
+    }
+
+    public function test_it_allows_https_urls_on_public_addresses(): void
+    {
+        $this->assertTrue($this->probe()->check('https://8.8.8.8/a.jpg'));
+        $this->assertTrue($this->probe()->check('https://[2001:4860:4860::8888]/a.jpg'));
+    }
+
+    protected function probe(): object
+    {
+        return new class(GuardedTestUser::class) extends DefaultAvarewaseUserProvisioner
+        {
+            public function check(string $url): bool
+            {
+                return $this->isSafePictureUrl($url);
+            }
+        };
+    }
 }
