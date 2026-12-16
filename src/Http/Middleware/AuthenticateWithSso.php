@@ -52,11 +52,38 @@ class AuthenticateWithSso
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
+        if (! $this->audienceMatches($raw)) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
         $user = $this->provisioner->resolve(AvarewaseUserInfo::fromResponse($raw));
 
         Auth::guard(config('avarewase-sso.guard'))->setUser($user);
         $request->setUserResolver(fn () => $user);
 
         return $next($request);
+    }
+
+    /**
+     * Rejects tokens issued to a different OAuth client of the same SSO: the
+     * userinfo response must name this app's client_id in `aud` (string or
+     * list) or `client_id`. A missing claim is rejected too unless
+     * `avarewase-sso.require_audience` is turned off.
+     */
+    protected function audienceMatches(array $raw): bool
+    {
+        $claim = $raw['aud'] ?? $raw['client_id'] ?? null;
+
+        if ($claim === null) {
+            return ! config('avarewase-sso.require_audience', true);
+        }
+
+        $clientId = config('avarewase-sso.client_id');
+
+        if (! is_string($clientId) || $clientId === '') {
+            return false;
+        }
+
+        return in_array($clientId, array_map('strval', (array) $claim), true);
     }
 }

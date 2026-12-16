@@ -4,6 +4,7 @@ namespace Avarewase\SsoClient\Auth;
 
 use Avarewase\SsoClient\Contracts\ProvisionsAvarewaseUsers;
 use Avarewase\SsoClient\DataObjects\AvarewaseUserInfo;
+use Avarewase\SsoClient\Exceptions\AvarewaseSsoException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Spatie\MediaLibrary\HasMedia;
 use Throwable;
@@ -32,8 +33,17 @@ class DefaultAvarewaseUserProvisioner implements ProvisionsAvarewaseUsers
 
         $user = $model->newQuery()->where('avarewase_sub', $userInfo->sub)->first();
 
-        if (! $user && $userInfo->email) {
+        // Linking an existing local account by email is only safe when the SSO
+        // vouches for that address (otherwise anyone able to register an
+        // unverified email there could take over the matching local account),
+        // and only for an account not already bound to a different SSO
+        // identity — never silently re-point it at another `sub`.
+        if (! $user && $userInfo->email && $userInfo->emailVerified) {
             $user = $model->newQuery()->where('email', $userInfo->email)->first();
+
+            if ($user && filled($user->avarewase_sub) && $user->avarewase_sub !== $userInfo->sub) {
+                throw new AvarewaseSsoException('A local account with this email is already linked to a different Avarewase identity.');
+            }
         }
 
         // Only redownload when the picture actually changed, so a returning

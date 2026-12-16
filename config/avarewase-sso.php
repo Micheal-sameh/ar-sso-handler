@@ -67,6 +67,15 @@ return [
     'cache_ttl' => (int) env('AVAREWASE_SSO_USERINFO_CACHE_TTL', 60),
 
     /*
+    | Audience check: the userinfo response must carry an `aud` (or
+    | `client_id`) claim equal to this app's client_id, so a token issued to
+    | a different client of the same SSO can't authenticate here. A claim
+    | naming another client is always rejected; set this to false only to
+    | tolerate an SSO that doesn't return the claim at all.
+    */
+    'require_audience' => (bool) env('AVAREWASE_SSO_REQUIRE_AUDIENCE', true),
+
+    /*
     |--------------------------------------------------------------------------
     | User provisioning
     |--------------------------------------------------------------------------
