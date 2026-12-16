@@ -52,6 +52,12 @@ return [
     */
     'guard' => env('AVAREWASE_SSO_GUARD', 'web'),
 
+    /*
+    | Whether the callback issues a persistent "remember me" login. Set to
+    | false for a session-only login that ends when the browser session does.
+    */
+    'remember' => (bool) env('AVAREWASE_SSO_REMEMBER', true),
+
     'user_model' => env('AVAREWASE_SSO_USER_MODEL', 'App\\Models\\User'),
 
     /*

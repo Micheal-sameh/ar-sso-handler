@@ -4,6 +4,7 @@ namespace Avarewase\SsoClient\Http\Controllers;
 
 use Avarewase\SsoClient\Contracts\ProvisionsAvarewaseUsers;
 use Avarewase\SsoClient\DataObjects\AvarewaseUserInfo;
+use Avarewase\SsoClient\Http\Middleware\AuthenticateWithSso;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
@@ -89,9 +90,19 @@ class AvarewaseLogoutWebhookController extends Controller
 
         if ($user && $event === 'user.updated') {
             $this->provisioner->resolve(AvarewaseUserInfo::fromResponse($payload));
-        } elseif ($user) {
-            $this->revokeSanctumTokens($user);
-            $this->invalidateLocalSession($user);
+        } elseif ($event !== 'user.updated') {
+            // Tells the resource-server middleware to distrust any userinfo
+            // it cached for this user before now (see AuthenticateWithSso).
+            Cache::put(
+                AuthenticateWithSso::REVOKED_KEY_PREFIX.$sub,
+                time(),
+                (int) config('avarewase-sso.cache_ttl', 60) + 1,
+            );
+
+            if ($user) {
+                $this->revokeSanctumTokens($user);
+                $this->invalidateLocalSession($user);
+            }
         }
 
         // 204 whether or not a matching local user was found: the caller
@@ -121,7 +132,7 @@ class AvarewaseLogoutWebhookController extends Controller
      * Cache::add() is atomic, so two identical requests racing each other
      * can't both slip through.
      */
-    protected function isReplay(?string $timestamp, ?string $nonce): bool
+    protected function isReplay(mixed $timestamp, mixed $nonce): bool
     {
         if (! is_string($timestamp) || ! is_string($nonce) || $nonce === '') {
             return true;

@@ -9,6 +9,7 @@ use Avarewase\SsoClient\Exceptions\AvarewaseTokenException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class AvarewaseClient
 {
@@ -123,9 +124,16 @@ class AvarewaseClient
         }
 
         if ($response->failed()) {
-            $message = $response->json('message') ?? $response->json('error_description') ?? $response->body();
+            // Only a short, string error field from the JSON body is surfaced —
+            // never the raw body, which may carry markup or internal detail
+            // that ends up on an error page or in logs.
+            $message = $response->json('message') ?? $response->json('error_description');
 
-            throw new AvarewaseTokenException("{$context}: {$message}");
+            $detail = is_string($message) && $message !== ''
+                ? Str::limit(strip_tags($message), 200)
+                : "status {$response->status()}";
+
+            throw new AvarewaseTokenException("{$context}: {$detail}");
         }
 
         return $response->json();

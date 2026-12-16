@@ -120,4 +120,43 @@ class AvarewaseClientTest extends TestCase
 
         $this->assertSame('MEM-0042', $client->userInfo('t')->membershipCode);
     }
+
+    public function test_token_exception_does_not_leak_a_raw_non_json_body(): void
+    {
+        Http::fake([
+            'auth.avarewase.test/oauth/token' => Http::response('<html>internal stack trace secret-detail</html>', 400),
+        ]);
+
+        try {
+            $this->app->make(AvarewaseClient::class)->exchangeCodeForTokens('c', 'v');
+            $this->fail('Expected AvarewaseTokenException');
+        } catch (AvarewaseTokenException $e) {
+            $this->assertStringNotContainsString('secret-detail', $e->getMessage());
+            $this->assertStringContainsString('status 400', $e->getMessage());
+        }
+    }
+
+    public function test_token_exception_strips_markup_and_truncates_the_sso_message(): void
+    {
+        Http::fake([
+            'auth.avarewase.test/oauth/token' => Http::response(['message' => '<b>'.str_repeat('x', 500).'</b>'], 400),
+        ]);
+
+        try {
+            $this->app->make(AvarewaseClient::class)->exchangeCodeForTokens('c', 'v');
+            $this->fail('Expected AvarewaseTokenException');
+        } catch (AvarewaseTokenException $e) {
+            $this->assertStringNotContainsString('<b>', $e->getMessage());
+            $this->assertLessThan(300, strlen($e->getMessage()));
+        }
+    }
+
+    public function test_userinfo_without_a_sub_claim_is_a_clean_sso_exception(): void
+    {
+        Http::fake(['auth.avarewase.test/api/userinfo' => Http::response(['name' => 'No Sub'])]);
+
+        $this->expectException(\Avarewase\SsoClient\Exceptions\AvarewaseSsoException::class);
+
+        $this->app->make(AvarewaseClient::class)->userInfo('access-123');
+    }
 }

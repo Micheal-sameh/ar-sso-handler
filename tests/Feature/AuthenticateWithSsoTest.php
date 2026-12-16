@@ -14,6 +14,7 @@ class AuthenticateWithSsoTest extends TestCase
     {
         parent::defineEnvironment($app);
 
+        $app['config']->set('avarewase-sso.logout_webhook.secret', 'test-logout-secret');
         $app['config']->set('avarewase-sso.user_model', \Avarewase\SsoClient\Tests\Fixtures\GuardedTestUser::class);
         $app['config']->set('database.connections.testing', [
             'driver' => 'sqlite',
@@ -35,6 +36,7 @@ class AuthenticateWithSsoTest extends TestCase
             $table->string('avarewase_membership_code')->nullable();
             $table->date('date_of_birth')->nullable();
             $table->timestamp('email_verified_at')->nullable();
+            $table->string('remember_token')->nullable();
         });
 
         Cache::flush();
@@ -51,6 +53,16 @@ class AuthenticateWithSsoTest extends TestCase
                 'email' => 'jane@example.com',
                 'email_verified' => true,
             ], $extra)),
+        ]);
+    }
+
+    /** First userinfo call succeeds; any later call the SSO rejects. */
+    protected function fakeUserInfoThenReject(): void
+    {
+        Http::fake([
+            'auth.avarewase.test/api/userinfo' => Http::sequence()
+                ->push(['sub' => 'sub-1', 'name' => 'Jane', 'email' => 'jane@example.com', 'email_verified' => true, 'aud' => 'test-client-id'])
+                ->whenEmpty(Http::response(['message' => 'Unauthenticated.'], 401)),
         ]);
     }
 
@@ -120,6 +132,62 @@ class AuthenticateWithSsoTest extends TestCase
     public function test_it_rejects_when_the_sso_rejects_the_token(): void
     {
         Http::fake(['auth.avarewase.test/api/userinfo' => Http::response(['message' => 'Unauthenticated.'], 401)]);
+
+        $this->callProtected()->assertUnauthorized();
+    }
+
+    protected function revokeOnSso(string $sub): void
+    {
+        $body = json_encode([
+            'event' => 'user.access_revoked',
+            'client_id' => 'test-client-id',
+            'sub' => $sub,
+            'revoked_at' => now()->toIso8601String(),
+            'nonce' => \Illuminate\Support\Str::random(16),
+        ]);
+
+        $this->call('POST', '/login/avarewase/logout-webhook', [], [], [], [
+            'HTTP_X-SSO-Signature' => 'sha256='.hash_hmac('sha256', $body, 'test-logout-secret'),
+            'CONTENT_TYPE' => 'application/json',
+        ], $body)->assertNoContent();
+    }
+
+    public function test_a_cached_token_keeps_working_until_ttl_when_nothing_was_revoked(): void
+    {
+        $this->fakeUserInfoThenReject();
+        $this->callProtected()->assertOk();
+
+        $this->callProtected()->assertOk();
+        Http::assertSentCount(1);
+    }
+
+    public function test_the_revocation_webhook_invalidates_a_cached_token_immediately(): void
+    {
+        $this->fakeUserInfoThenReject();
+        $this->callProtected()->assertOk();
+
+        $this->travel(1)->seconds();
+        $this->revokeOnSso('sub-1');
+
+        $this->callProtected()->assertUnauthorized();
+        $this->assertGreaterThanOrEqual(2, Http::recorded()->count());
+    }
+
+    public function test_a_token_validated_after_the_revocation_is_not_blocked_by_it(): void
+    {
+        $this->fakeUserInfo(['aud' => 'test-client-id']);
+        $this->callProtected()->assertOk();
+
+        $this->travel(1)->seconds();
+        $this->revokeOnSso('sub-1');
+
+        $this->travel(1)->seconds();
+        $this->callProtected()->assertOk();
+    }
+
+    public function test_a_userinfo_response_without_sub_is_a_401(): void
+    {
+        Http::fake(['auth.avarewase.test/api/userinfo' => Http::response(['aud' => 'test-client-id'])]);
 
         $this->callProtected()->assertUnauthorized();
     }

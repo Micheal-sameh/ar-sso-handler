@@ -187,4 +187,10 @@ class AvarewaseLogoutWebhookControllerTest extends TestCase
 
         $response->assertStatus(409);
     }
+
+    public function test_a_non_string_timestamp_or_nonce_is_rejected_cleanly_instead_of_erroring(): void
+    {
+        $this->signedPost($this->payload(['revoked_at' => ['x']]))->assertStatus(409);
+        $this->signedPost($this->payload(['nonce' => ['x']]))->assertStatus(409);
+    }
 }

@@ -155,12 +155,14 @@ The sso server includes a `membership_code` key in the `/api/userinfo` response.
 
 ### Back-channel logout
 
-Logging in creates a normal local session (`Auth::guard()->login($user, remember: true)`) that, once established, has no further connection to the SSO access token — revoking a user's access on the SSO does **not** by itself log them out here. To close that gap, the SSO can push a signed logout notification to this app:
+Logging in creates a normal local session (`Auth::guard()->login($user, remember: config('avarewase-sso.remember'))` — persistent by default; set `AVAREWASE_SSO_REMEMBER=false` for session-only logins) that, once established, has no further connection to the SSO access token — revoking a user's access on the SSO does **not** by itself log them out here. To close that gap, the SSO can push a signed logout notification to this app:
 
 1. In the SSO admin panel (`/admin/clients`), set this client's **Logout Webhook URL** to `{APP_URL}/login/avarewase/logout-webhook`, and copy the signing secret it reveals (shown once).
 2. Set `AVAREWASE_SSO_LOGOUT_SECRET` in this app's `.env` to that secret.
 
 From then on, whenever an admin revokes a user's access on the SSO, this app receives a signed `POST` at that route (verified via HMAC-SHA256 over the raw body, header `X-SSO-Signature: sha256=...`), looks the user up by `avarewase_sub`, rotates their `remember_token` (kills the persistent "remember me" cookie), and — if `SESSION_DRIVER=database` — deletes their active session rows so an already-open tab is kicked out on its next request too. With `file`/`cookie` session drivers there's no shared session store to purge, so an open tab is only caught once that session naturally expires; switch to the `database` driver for immediate invalidation.
+
+Apps using the `avarewase.auth` bearer middleware are covered too: the webhook marks the user as revoked, so any userinfo response cached for that user's tokens is discarded and re-validated against the SSO on the next request instead of staying trusted until `AVAREWASE_SSO_USERINFO_CACHE_TTL` (60s) expires. That middleware also requires the userinfo response to carry an `aud` or `client_id` claim equal to this app's client id (`AVAREWASE_SSO_REQUIRE_AUDIENCE`, default `true`).
 
 The webhook route is registered outside the `web` middleware group (no CSRF token, no session) since it's a server-to-server call authenticated by signature. Disable it with `AVAREWASE_SSO_LOGOUT_WEBHOOK_ENABLED=false` if you don't want it.
 

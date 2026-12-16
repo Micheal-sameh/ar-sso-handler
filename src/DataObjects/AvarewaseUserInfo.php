@@ -2,6 +2,8 @@
 
 namespace Avarewase\SsoClient\DataObjects;
 
+use Avarewase\SsoClient\Exceptions\AvarewaseSsoException;
+
 class AvarewaseUserInfo
 {
     public function __construct(
@@ -18,6 +20,10 @@ class AvarewaseUserInfo
 
     public static function fromResponse(array $data): self
     {
+        if (! isset($data['sub']) || ! is_string($data['sub']) || $data['sub'] === '') {
+            throw new AvarewaseSsoException('The Avarewase userinfo response has no valid "sub" claim.');
+        }
+
         return new self(
             sub: $data['sub'],
             name: $data['name'] ?? null,

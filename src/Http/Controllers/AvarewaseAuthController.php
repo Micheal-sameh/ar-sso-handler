@@ -49,7 +49,7 @@ class AvarewaseAuthController extends Controller
 
         $user = $provisioner->resolve($userInfo);
 
-        Auth::guard(config('avarewase-sso.guard'))->login($user, remember: true);
+        Auth::guard(config('avarewase-sso.guard'))->login($user, remember: (bool) config('avarewase-sso.remember', true));
 
         $request->session()->regenerate();
 

@@ -22,6 +22,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AuthenticateWithSso
 {
+    /** Cache key prefix the revocation webhook writes to; see AvarewaseLogoutWebhookController. */
+    public const REVOKED_KEY_PREFIX = 'avarewase-sso:revoked-at:';
+
     public function __construct(
         protected AvarewaseClient $client,
         protected ProvisionsAvarewaseUsers $provisioner,
@@ -38,19 +41,27 @@ class AuthenticateWithSso
 
         $cacheKey = 'avarewase-sso:userinfo:'.hash('sha256', $token);
 
-        $raw = Cache::remember($cacheKey, config('avarewase-sso.cache_ttl', 60), function () use ($token) {
-            try {
-                return $this->client->userInfo($token)->raw;
-            } catch (AvarewaseSsoException) {
-                return null;
-            }
-        });
+        $ttl = (int) config('avarewase-sso.cache_ttl', 60);
+        $entry = Cache::get($cacheKey);
 
-        if ($raw === null) {
+        // An entry cached before the SSO's revocation webhook fired for this
+        // user must not keep a revoked token alive until the TTL runs out.
+        if (is_array($entry) && $this->revokedSince($entry)) {
             Cache::forget($cacheKey);
-
-            return response()->json(['message' => 'Unauthenticated.'], 401);
+            $entry = null;
         }
+
+        if (! is_array($entry)) {
+            try {
+                $entry = ['raw' => $this->client->userInfo($token)->raw, 'at' => time()];
+            } catch (AvarewaseSsoException) {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
+
+            Cache::put($cacheKey, $entry, $ttl);
+        }
+
+        $raw = $entry['raw'];
 
         if (! $this->audienceMatches($raw)) {
             return response()->json(['message' => 'Unauthenticated.'], 401);
@@ -62,6 +73,23 @@ class AuthenticateWithSso
         $request->setUserResolver(fn () => $user);
 
         return $next($request);
+    }
+
+    /**
+     * True when the SSO's revocation webhook fired for this entry's user at or
+     * after the entry was cached.
+     */
+    protected function revokedSince(array $entry): bool
+    {
+        $sub = $entry['raw']['sub'] ?? null;
+
+        if (! is_string($sub)) {
+            return false;
+        }
+
+        $revokedAt = Cache::get(self::REVOKED_KEY_PREFIX.$sub);
+
+        return is_int($revokedAt) && $revokedAt >= ($entry['at'] ?? 0);
     }
 
     /**
