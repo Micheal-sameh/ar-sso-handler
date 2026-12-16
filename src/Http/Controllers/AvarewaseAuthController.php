@@ -40,7 +40,9 @@ class AvarewaseAuthController extends Controller
         $expectedState = $request->session()->pull(self::SESSION_STATE_KEY);
         $verifier = $request->session()->pull(self::SESSION_VERIFIER_KEY);
 
-        if (! $expectedState || ! hash_equals($expectedState, (string) $request->query('state'))) {
+        $state = $request->query('state');
+
+        if (! is_string($expectedState) || $expectedState === '' || ! is_string($state) || ! hash_equals($expectedState, $state)) {
             throw new AvarewaseStateMismatchException('The Avarewase login state did not match.');
         }
 

@@ -202,4 +202,33 @@ class AvarewaseLogoutWebhookControllerTest extends TestCase
 
         $this->signedPost($this->payload())->assertStatus(204);
     }
+
+    public function test_a_retry_after_a_failed_attempt_is_accepted_instead_of_rejected_as_a_replay(): void
+    {
+        GuardedTestUser::query()->forceCreate(['name' => 'Jane', 'email' => 'jane@example.com', 'avarewase_sub' => 'sub-123']);
+
+        $this->app->bind(
+            \Avarewase\SsoClient\Contracts\ProvisionsAvarewaseUsers::class,
+            fn () => new class implements \Avarewase\SsoClient\Contracts\ProvisionsAvarewaseUsers
+            {
+                public static int $calls = 0;
+
+                public function resolve(\Avarewase\SsoClient\DataObjects\AvarewaseUserInfo $userInfo): \Illuminate\Contracts\Auth\Authenticatable
+                {
+                    if (++self::$calls === 1) {
+                        throw new \RuntimeException('transient failure');
+                    }
+
+                    return GuardedTestUser::query()->firstOrFail();
+                }
+            },
+        );
+
+        $payload = $this->payload(['event' => 'user.updated', 'revoked_at' => null, 'updated_at' => now()->toIso8601String(), 'name' => 'Jane']);
+
+        $this->signedPost($payload)->assertStatus(500);
+        $this->signedPost($payload)->assertStatus(204);
+        // ...but a successfully handled request is still single-use.
+        $this->signedPost($payload)->assertStatus(409);
+    }
 }

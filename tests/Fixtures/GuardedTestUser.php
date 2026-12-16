@@ -15,5 +15,7 @@ class GuardedTestUser extends Authenticatable
 
     protected $fillable = ['name', 'email'];
 
+    protected $casts = ['date_of_birth' => 'date'];
+
     public $timestamps = false;
 }

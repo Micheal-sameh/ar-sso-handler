@@ -84,6 +84,25 @@ class AvarewaseLogoutWebhookController extends Controller
 
         $event = $payload['event'] ?? 'user.access_revoked';
 
+        try {
+            $this->process($event, $sub, $payload);
+        } catch (\Throwable $e) {
+            // The nonce was spent on arrival; if handling failed, free it so
+            // the SSO's retry of this same request isn't rejected as a replay
+            // (which would silently lose e.g. a revocation).
+            Cache::forget(self::nonceKey($payload['nonce']));
+
+            throw $e;
+        }
+
+        // 204 whether or not a matching local user was found: the caller
+        // (the SSO) shouldn't be able to distinguish "unknown sub" from
+        // "handled successfully" — and either way there's nothing left to do.
+        return response('', 204);
+    }
+
+    protected function process(string $event, string $sub, array $payload): void
+    {
         $userModel = config('avarewase-sso.user_model');
 
         /** @var (\Illuminate\Database\Eloquent\Model&Authenticatable)|null $user */
@@ -105,17 +124,18 @@ class AvarewaseLogoutWebhookController extends Controller
                 $this->invalidateLocalSession($user);
             }
         }
+    }
 
-        // 204 whether or not a matching local user was found: the caller
-        // (the SSO) shouldn't be able to distinguish "unknown sub" from
-        // "handled successfully" — and either way there's nothing left to do.
-        return response('', 204);
+    protected static function nonceKey(string $nonce): string
+    {
+        return 'avarewase-sso:logout-webhook:nonce:'.$nonce;
     }
 
     protected function hasValidSignature(Request $request, string $secret): bool
     {
         return VerifyLogoutWebhookSignature::matches($request, $secret);
     }
+
     /**
      * Rejects a request whose timestamp (`revoked_at` or `updated_at`,
      * depending on event) falls outside a tight window around now (a
@@ -141,7 +161,7 @@ class AvarewaseLogoutWebhookController extends Controller
         }
 
         return ! Cache::add(
-            'avarewase-sso:logout-webhook:nonce:'.$nonce,
+            self::nonceKey($nonce),
             true,
             self::REPLAY_WINDOW_SECONDS,
         );

@@ -168,6 +168,10 @@ The route's middleware list runs the signature check *before* the rate limiter, 
 
 `AVAREWASE_SSO_BASE_URL` must use `https` outside the `local` and `testing` environments; the package refuses to build its client otherwise. Requires Laravel 11 or newer.
 
+**Shared cache required.** The revocation marker, the bearer-token userinfo cache and the webhook's replay nonces all live in Laravel's cache. With a per-server store (`array`, or `file` across several servers), revocation and replay protection only apply on the server that handled the call — use a shared store such as Redis or the database in production.
+
+A webhook whose handling fails (e.g. a database error) answers with a 5xx and releases its nonce, so the SSO's retry of the same request is accepted rather than rejected as a replay.
+
 The webhook route is registered outside the `web` middleware group (no CSRF token, no session) since it's a server-to-server call authenticated by signature. Disable it with `AVAREWASE_SSO_LOGOUT_WEBHOOK_ENABLED=false` if you don't want it.
 
 ## Testing
@@ -176,3 +180,8 @@ The webhook route is registered outside the `web` middleware group (no CSRF toke
 composer install
 vendor/bin/phpunit
 ```
+
+## Things your app must decide
+
+- **Suspended or banned local users.** The default provisioner logs in any valid SSO identity and has no notion of a locally disabled account. If your app can block users, bind your own `ProvisionsAvarewaseUsers` (see the `provisioner` config) that refuses them — otherwise they can sign back in through SSO.
+- **Soft-deleted users.** If your user model uses `SoftDeletes`, a trashed account is invisible to the provisioner's `avarewase_sub` and email lookups, so that person gets a new account (or a unique-email error). Decide in your own provisioner whether to restore, block or recreate.
