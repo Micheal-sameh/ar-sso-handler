@@ -127,7 +127,8 @@ return [
         'enabled' => env('AVAREWASE_SSO_LOGOUT_WEBHOOK_ENABLED', true),
         'path' => env('AVAREWASE_SSO_LOGOUT_WEBHOOK_PATH', 'login/avarewase/logout-webhook'),
         'name' => 'avarewase.logout-webhook',
-        'middleware' => ['throttle:30,1'],
+        // Signature check first, so unsigned traffic can't exhaust the rate limit.
+        'middleware' => [\Avarewase\SsoClient\Http\Middleware\VerifyLogoutWebhookSignature::class, 'throttle:30,1'],
         'secret' => env('AVAREWASE_SSO_LOGOUT_SECRET'),
     ],
 

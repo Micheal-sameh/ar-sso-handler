@@ -193,4 +193,13 @@ class AvarewaseLogoutWebhookControllerTest extends TestCase
         $this->signedPost($this->payload(['revoked_at' => ['x']]))->assertStatus(409);
         $this->signedPost($this->payload(['nonce' => ['x']]))->assertStatus(409);
     }
+
+    public function test_unsigned_traffic_cannot_exhaust_the_rate_limit_for_signed_requests(): void
+    {
+        for ($i = 0; $i < 40; $i++) {
+            $this->postJson('/login/avarewase/logout-webhook', ['junk' => $i])->assertStatus(401);
+        }
+
+        $this->signedPost($this->payload())->assertStatus(204);
+    }
 }

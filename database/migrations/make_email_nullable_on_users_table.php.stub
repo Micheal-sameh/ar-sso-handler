@@ -10,8 +10,7 @@ return new class extends Migration
      * Avarewase SSO accounts aren't required to have a verified (or any)
      * email on file, but Laravel's default users table makes `email`
      * NOT NULL — so a login for such an account fails with a database
-     * error when the provisioner creates the local user. Requires
-     * doctrine/dbal on Laravel 10.
+     * error when the provisioner creates the local user.
      */
     public function up(): void
     {

@@ -6,19 +6,18 @@
     "keywords": ["laravel", "sso", "oauth2", "oidc", "avarewase"],
     "require": {
         "php": "^8.2",
-        "illuminate/support": "^10.0|^11.0|^12.0|^13.0",
-        "illuminate/http": "^10.0|^11.0|^12.0|^13.0",
-        "illuminate/auth": "^10.0|^11.0|^12.0|^13.0",
-        "guzzlehttp/guzzle": "^7.8"
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "illuminate/http": "^11.0|^12.0|^13.0",
+        "illuminate/auth": "^11.0|^12.0|^13.0",
+        "guzzlehttp/guzzle": "^7.17.4"
     },
     "require-dev": {
-        "orchestra/testbench": "^8.0|^9.0|^10.0|^11.0",
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
         "phpunit/phpunit": "^10.5|^11.0|^12.0",
         "spatie/laravel-medialibrary": "^10.0|^11.0"
     },
     "suggest": {
-        "spatie/laravel-medialibrary": "Store the SSO profile picture in the user's `avatar` media collection instead of only the avarewase_avatar URL column.",
-        "doctrine/dbal": "Required on Laravel 10 to run the published migration that makes users.email nullable."
+        "spatie/laravel-medialibrary": "Store the SSO profile picture in the user's `avatar` media collection instead of only the avarewase_avatar URL column."
     },
     "autoload": {
         "psr-4": {

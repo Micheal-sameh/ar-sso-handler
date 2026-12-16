@@ -17,8 +17,17 @@ class AvarewaseSsoServiceProvider extends ServiceProvider
         $this->app->singleton(PkceGenerator::class);
 
         $this->app->singleton(AvarewaseClient::class, function ($app) {
+            $config = $app['config']->get('avarewase-sso');
+
+            // The client secret, authorization codes and tokens all travel to
+            // base_url, so refuse cleartext outside local development.
+            if (! $app->environment('local', 'testing')
+                && strtolower((string) parse_url((string) ($config['base_url'] ?? ''), PHP_URL_SCHEME)) !== 'https') {
+                throw new \InvalidArgumentException('AVAREWASE_SSO_BASE_URL must use https outside the local and testing environments.');
+            }
+
             return new AvarewaseClient(
-                config: $app['config']->get('avarewase-sso'),
+                config: $config,
                 pkce: $app->make(PkceGenerator::class),
             );
         });

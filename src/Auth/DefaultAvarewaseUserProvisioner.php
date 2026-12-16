@@ -61,6 +61,14 @@ class DefaultAvarewaseUserProvisioner implements ProvisionsAvarewaseUsers
             'email_verified_at' => $userInfo->emailVerified ? now() : null,
         ], fn ($value) => ! is_null($value));
 
+        // Don't move a user onto an address another local account already
+        // owns: it would collide on a unique email column and lock this user
+        // out of logging in. They keep their current address instead.
+        if ($user && isset($attributes['email']) && $attributes['email'] !== $user->email
+            && $model->newQuery()->where('email', $attributes['email'])->whereKeyNot($user->getKey())->exists()) {
+            unset($attributes['email']);
+        }
+
         if ($user) {
             $user->forceFill($attributes)->save();
         } else {

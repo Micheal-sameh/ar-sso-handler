@@ -172,4 +172,26 @@ class DefaultAvarewaseUserProvisionerTest extends TestCase
             }
         };
     }
+
+    public function test_it_keeps_the_current_email_when_the_sso_email_belongs_to_another_local_user(): void
+    {
+        GuardedTestUser::query()->forceCreate(['name' => 'Other', 'email' => 'taken@example.com']);
+        $mine = GuardedTestUser::query()->forceCreate(['name' => 'Jane', 'email' => 'old@example.com', 'avarewase_sub' => 'sub-123']);
+
+        $user = (new DefaultAvarewaseUserProvisioner(GuardedTestUser::class))
+            ->resolve($this->userInfo(email: 'taken@example.com'));
+
+        $this->assertSame($mine->id, $user->id);
+        $this->assertSame('old@example.com', $user->fresh()->email);
+        $this->assertSame(2, GuardedTestUser::query()->count());
+    }
+
+    public function test_it_still_updates_the_email_when_it_is_free(): void
+    {
+        $mine = GuardedTestUser::query()->forceCreate(['name' => 'Jane', 'email' => 'old@example.com', 'avarewase_sub' => 'sub-123']);
+
+        (new DefaultAvarewaseUserProvisioner(GuardedTestUser::class))->resolve($this->userInfo(email: 'new@example.com'));
+
+        $this->assertSame('new@example.com', $mine->fresh()->email);
+    }
 }

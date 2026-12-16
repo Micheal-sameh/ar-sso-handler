@@ -51,7 +51,7 @@ php artisan avarewase-sso:install
 
 This publishes `config/avarewase-sso.php`, the users-table migration, and the login-button view; appends the `AVAREWASE_SSO_*` variables to `.env` (and `.env.example` if present, skipping either if the variables are already there); inserts `<x-avarewase-sso::login-button />` into `resources/views/auth/login.blade.php` or `resources/views/login.blade.php` if one exists (idempotent — safe to re-run, and it leaves the view alone if it can't find one of those paths or a login link is already there); and offers to run `php artisan migrate` for you.
 
-The users-table migration also makes `users.email` nullable, since an Avarewase SSO account isn't required to have one — without this, logging in with such an account fails with a database error the moment the provisioner tries to create the local user. On Laravel 10 this column change requires `doctrine/dbal` (`composer require doctrine/dbal`); Laravel 11+ doesn't need it.
+The users-table migration also makes `users.email` nullable, since an Avarewase SSO account isn't required to have one — without this, logging in with such an account fails with a database error the moment the provisioner tries to create the local user.
 
 Prefer to do it by hand, or just want one piece? Each publish step has its own tag:
 
@@ -163,6 +163,10 @@ Logging in creates a normal local session (`Auth::guard()->login($user, remember
 From then on, whenever an admin revokes a user's access on the SSO, this app receives a signed `POST` at that route (verified via HMAC-SHA256 over the raw body, header `X-SSO-Signature: sha256=...`), looks the user up by `avarewase_sub`, rotates their `remember_token` (kills the persistent "remember me" cookie), and — if `SESSION_DRIVER=database` — deletes their active session rows so an already-open tab is kicked out on its next request too. With `file`/`cookie` session drivers there's no shared session store to purge, so an open tab is only caught once that session naturally expires; switch to the `database` driver for immediate invalidation.
 
 Apps using the `avarewase.auth` bearer middleware are covered too: the webhook marks the user as revoked, so any userinfo response cached for that user's tokens is discarded and re-validated against the SSO on the next request instead of staying trusted until `AVAREWASE_SSO_USERINFO_CACHE_TTL` (60s) expires. That middleware also requires the userinfo response to carry an `aud` or `client_id` claim equal to this app's client id (`AVAREWASE_SSO_REQUIRE_AUDIENCE`, default `true`).
+
+The route's middleware list runs the signature check *before* the rate limiter, so unsigned traffic can't use up the throttle and block real revocations. If you published `config/avarewase-sso.php` before this change, add `\Avarewase\SsoClient\Http\Middleware\VerifyLogoutWebhookSignature::class` in front of `throttle:30,1` in `logout_webhook.middleware`, and configure Laravel's trusted proxies so client IPs are resolved correctly.
+
+`AVAREWASE_SSO_BASE_URL` must use `https` outside the `local` and `testing` environments; the package refuses to build its client otherwise. Requires Laravel 11 or newer.
 
 The webhook route is registered outside the `web` middleware group (no CSRF token, no session) since it's a server-to-server call authenticated by signature. Disable it with `AVAREWASE_SSO_LOGOUT_WEBHOOK_ENABLED=false` if you don't want it.
 

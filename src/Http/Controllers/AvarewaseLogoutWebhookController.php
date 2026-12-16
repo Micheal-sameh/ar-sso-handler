@@ -5,6 +5,7 @@ namespace Avarewase\SsoClient\Http\Controllers;
 use Avarewase\SsoClient\Contracts\ProvisionsAvarewaseUsers;
 use Avarewase\SsoClient\DataObjects\AvarewaseUserInfo;
 use Avarewase\SsoClient\Http\Middleware\AuthenticateWithSso;
+use Avarewase\SsoClient\Http\Middleware\VerifyLogoutWebhookSignature;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
@@ -111,19 +112,10 @@ class AvarewaseLogoutWebhookController extends Controller
         return response('', 204);
     }
 
-    /**
-     * The SSO signs the exact raw JSON body it sent with HMAC-SHA256, so we
-     * must verify against the raw bytes rather than a re-encoded payload —
-     * key order/whitespace differences would otherwise break a valid signature.
-     */
     protected function hasValidSignature(Request $request, string $secret): bool
     {
-        $header = (string) $request->header('X-SSO-Signature');
-        $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $secret);
-
-        return hash_equals($expected, $header);
+        return VerifyLogoutWebhookSignature::matches($request, $secret);
     }
-
     /**
      * Rejects a request whose timestamp (`revoked_at` or `updated_at`,
      * depending on event) falls outside a tight window around now (a
